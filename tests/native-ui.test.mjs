@@ -23309,3 +23309,117 @@ test('sidebarHideLocalMachine ignores unsafe chrome.i18n message characters in C
   assert.match(css, /\[data-subtext="This computer" i\]/);
   p.context.__agyPowertools.dispose();
 });
+
+test('centerConversationWithOverview is opt-in, measures each pane gutter width dynamically without fixed 336px, and cleans up on toggle/dispose', async () => {
+  const p = page(true);
+  const settings = { enabled: true, centerConversationWithOverview: false };
+  p.context.__agyInitialSettings = settings;
+
+  const props = new Map();
+  const makeStyle = () => ({
+    setProperty(k, v) { props.set(k, v); },
+    removeProperty(k) { props.delete(k); },
+    getPropertyValue(k) { return props.get(k) || ''; }
+  });
+  let hostWidth = 1600;
+  let gutterWidth = 320;
+  let gutterRightInset = 8;
+  let endingStyle = false;
+  const gutter = {
+    getAttribute(name) { return name === 'data-testid' ? 'overview-panel-host-gutter' : null; },
+    hasAttribute(name) { return name === 'data-ending-style' ? endingStyle : false; },
+    getBoundingClientRect() {
+      const right = hostWidth - gutterRightInset;
+      return { left: right - gutterWidth, right, width: gutterWidth, top: 0, bottom: 800, height: 800 };
+    }
+  };
+  const host = {
+    children: [gutter],
+    style: makeStyle(),
+    getBoundingClientRect() { return { left: 0, right: hostWidth, width: hostWidth, top: 0, bottom: 800, height: 800 }; }
+  };
+  const splitHostProps = new Map();
+  const splitHost = {
+    children: [],
+    style: {
+      setProperty(k, v) { splitHostProps.set(k, v); },
+      removeProperty(k) { splitHostProps.delete(k); },
+      getPropertyValue(k) { return splitHostProps.get(k) || ''; }
+    },
+    getBoundingClientRect() { return { left: 0, right: 900, width: 900, top: 0, bottom: 800, height: 800 }; }
+  };
+
+  const origQsa = p.document.querySelectorAll.bind(p.document);
+  p.document.querySelectorAll = sel => (
+    sel === '[data-testid="overview-panel-host"]' ? [host, splitHost] : origQsa(sel)
+  );
+
+  let resizeCallback = null;
+  let disconnected = 0;
+  const observed = new Set();
+  p.context.ResizeObserver = class MockResizeObserver {
+    constructor(cb) { resizeCallback = cb; }
+    observe(node) { observed.add(node); }
+    unobserve(node) { observed.delete(node); }
+    disconnect() { observed.clear(); disconnected += 1; }
+  };
+
+  let change;
+  p.context.__agyNativeAdapter.installPage = () => true;
+  p.context.__agyPanels = env => { change = env.change; return { Page: () => null, Sidebar: () => null, dispose() {} }; };
+  p.context.__agyPowertoolsHost = raw => {
+    const { id, method, settings: patch } = JSON.parse(raw);
+    if (method === 'settings.set') Object.assign(settings, patch);
+    queueMicrotask(() => p.context.__agyPowertoolsReceive?.(id, { ...settings }));
+  };
+  vm.runInContext(source, p.context);
+  await new Promise(resolve => setImmediate(resolve));
+
+  const styleNode = p.nodes.find(n => 'agyDensityStyle' in (n.dataset || {}));
+  assert.match(styleNode?.textContent || '', /html\[data-agy-center-conversation\]/);
+  assert.match(styleNode?.textContent || '', /padding-right:var\(--agy-overview-gutter-reserve, 0px\)!important/);
+  assert.doesNotMatch(styleNode?.textContent || '', /padding-right:336px/);
+
+  // Off by default: no root attribute, no inline CSS var, no ResizeObserver attached
+  assert.equal(p.document.documentElement.hasAttribute('data-agy-center-conversation'), false);
+  assert.equal(props.get('--agy-overview-gutter-reserve'), undefined);
+  assert.equal(observed.size, 0);
+
+  // Turn on: dynamically computes 320 + 8*2 = 336px on the pane with gutter; split pane stays untouched
+  await change({ centerConversationWithOverview: true });
+  assert.equal(p.document.documentElement.hasAttribute('data-agy-center-conversation'), true);
+  assert.equal(props.get('--agy-overview-gutter-reserve'), '336px');
+  assert.equal(splitHostProps.get('--agy-overview-gutter-reserve'), undefined);
+  assert.equal(observed.has(host), true);
+  assert.equal(observed.has(gutter), true);
+
+  // Resize gutter dynamically (e.g. client changes panel width or zoom changes geometry)
+  gutterWidth = 360;
+  gutterRightInset = 12;
+  resizeCallback?.();
+  assert.equal(props.get('--agy-overview-gutter-reserve'), '384px');
+
+  // Panel animating out clears reserve immediately
+  endingStyle = true;
+  resizeCallback?.();
+  assert.equal(props.get('--agy-overview-gutter-reserve'), undefined);
+  endingStyle = false;
+  await change({ centerConversationWithOverview: true });
+  assert.equal(props.get('--agy-overview-gutter-reserve'), '384px');
+
+  // Turning off cleans up attribute, CSS variable, and ResizeObserver
+  await change({ centerConversationWithOverview: false });
+  assert.equal(p.document.documentElement.hasAttribute('data-agy-center-conversation'), false);
+  assert.equal(props.get('--agy-overview-gutter-reserve'), undefined);
+  assert.equal(observed.size, 0);
+  assert.ok(disconnected >= 1);
+
+  // Re-enable then dispose cleans everything up
+  await change({ centerConversationWithOverview: true });
+  assert.equal(p.document.documentElement.hasAttribute('data-agy-center-conversation'), true);
+  assert.equal(props.get('--agy-overview-gutter-reserve'), '384px');
+  p.context.__agyPowertools.dispose();
+  assert.equal(p.document.documentElement.hasAttribute('data-agy-center-conversation'), false);
+  assert.equal(props.get('--agy-overview-gutter-reserve'), undefined);
+  assert.equal(observed.size, 0);
+});
