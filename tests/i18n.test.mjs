@@ -4017,6 +4017,18 @@ test('Issue #443 & #447: all Antigravity v2.38 start-screen greetings/personas a
       assert.notEqual(hideMachineLabel, 'Hide sidebar "This computer" label', `${lang}: missing Hide sidebar "This computer" label`);
       assert.notEqual(hideMachineDesc, 'Off by default. Hide the "This computer" suffix on local project headers and conversation subtitles in the left sidebar to reclaim project title width (remote devices and offline badges stay visible).', `${lang}: missing Hide sidebar "This computer" label desc`);
     }
+    const thinkingSparkleLabel = uiText('思考标题前显示星芒图标', 'Show sparkle icon before thinking header', lang);
+    const thinkingSparkleDesc = uiText(
+      '默认关闭。开启后在对话中的「思考」折叠标题前显示一枚静态星芒图标，不修改其他界面样式与动效。',
+      'Off by default. Shows a static sparkle icon before each thinking collapsible header without altering other UI styles or animations.',
+      lang
+    );
+    assert.doesNotMatch(thinkingSparkleLabel, forbiddenDot);
+    assert.doesNotMatch(thinkingSparkleDesc, forbiddenDot);
+    if (lang !== 'en' && !lang.startsWith('zh')) {
+      assert.notEqual(thinkingSparkleLabel, 'Show sparkle icon before thinking header', `${lang}: missing Show sparkle icon before thinking header`);
+      assert.notEqual(thinkingSparkleDesc, 'Off by default. Shows a static sparkle icon before each thinking collapsible header without altering other UI styles or animations.', `${lang}: missing Show sparkle icon before thinking header desc`);
+    }
   }
   ctx.__agyLocalization.dispose();
   assert.deepEqual(nodes.map(n => n.nodeValue), originals);

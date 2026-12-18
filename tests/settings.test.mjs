@@ -2337,3 +2337,25 @@ test('sidebarHideLocalMachine defaults false, validates booleans, and stays port
   assert.equal(portableSettings({ sidebarHideLocalMachine: true }, { strict: true }).sidebarHideLocalMachine, true);
   assert.equal(store.reset().sidebarHideLocalMachine, false);
 });
+
+test('thinkingSparkleIcon defaults false, validates booleans, and stays portable across export/import and WebDAV', async t => {
+  const { portableSettings } = await import('../lib/webdav-snapshot.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'agy-settings-thinking-sparkle-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const store = createSettingsStore(dir);
+  assert.equal(DEFAULT_SETTINGS.thinkingSparkleIcon, false);
+  assert.equal(store.get().thinkingSparkleIcon, false);
+  assert.equal(store.set({ thinkingSparkleIcon: true }).thinkingSparkleIcon, true);
+  assert.equal(createSettingsStore(dir).get().thinkingSparkleIcon, true);
+  assert.throws(() => store.set({ thinkingSparkleIcon: 'yes' }), /设置/);
+  const exported = exportSettingsPayload(store.get(), { pluginVersion: '2.20.10' });
+  assert.equal(exported.settings.thinkingSparkleIcon, true);
+  const imported = sanitizeImportedSettings({
+    format: SETTINGS_EXPORT_FORMAT,
+    schemaVersion: SETTINGS_EXPORT_SCHEMA_VERSION,
+    settings: { thinkingSparkleIcon: true }
+  });
+  assert.deepEqual(imported.patch, { thinkingSparkleIcon: true });
+  assert.equal(portableSettings({ thinkingSparkleIcon: true }, { strict: true }).thinkingSparkleIcon, true);
+  assert.equal(store.reset().thinkingSparkleIcon, false);
+});

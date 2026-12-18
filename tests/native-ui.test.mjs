@@ -20538,3 +20538,42 @@ test('sidebarHideLocalMachine ignores unsafe chrome.i18n message characters in C
   assert.match(css, /\[data-subtext="This computer" i\]/);
   p.context.__agyPowertools.dispose();
 });
+
+test('thinkingSparkleIcon injects pure-CSS sparkle icon rule and toggles data-agy-thinking-sparkle attribute cleanly', async () => {
+  const p = page(true);
+  let settings = { enabled: true, thinkingSparkleIcon: false };
+  let change;
+  p.context.__agyInitialSettings = settings;
+  p.context.__agyNativeAdapter.installPage = () => true;
+  p.context.__agyPanels = env => {
+    change = env.change;
+    return { Page: () => null, Sidebar: () => null, dispose() {} };
+  };
+  p.context.__agyPowertoolsHost = raw => {
+    const req = JSON.parse(raw);
+    if (req.method === 'settings.set') settings = { ...settings, ...req.settings };
+    queueMicrotask(() => p.context.__agyPowertoolsReceive?.(req.id, settings));
+  };
+  vm.runInContext(source, p.context);
+  await new Promise(resolve => setImmediate(resolve));
+
+  const styleNode = p.nodes.find(n => 'agyDensityStyle' in (n.dataset || {}));
+  const css = styleNode?.textContent || '';
+  assert.match(css, /html\[data-agy-thinking-sparkle\] \[data-testid="thinking-collapsible-trigger"\]::before/);
+  assert.match(css, /background-color:#2563eb/);
+  assert.match(css, /background-color:#669df6/);
+
+  assert.equal(p.document.documentElement.hasAttribute('data-agy-thinking-sparkle'), false);
+
+  await change({ thinkingSparkleIcon: true });
+  assert.equal(p.document.documentElement.hasAttribute('data-agy-thinking-sparkle'), true);
+
+  await change({ enabled: false });
+  assert.equal(p.document.documentElement.hasAttribute('data-agy-thinking-sparkle'), false);
+
+  await change({ enabled: true });
+  assert.equal(p.document.documentElement.hasAttribute('data-agy-thinking-sparkle'), true);
+
+  p.context.__agyPowertools.dispose();
+  assert.equal(p.document.documentElement.hasAttribute('data-agy-thinking-sparkle'), false);
+});
